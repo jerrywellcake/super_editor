@@ -1,7 +1,7 @@
-import 'dart:ui';
-
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test_robots/flutter_test_robots.dart';
 import 'package:flutter_test_runners/flutter_test_runners.dart';
 import 'package:super_editor/src/infrastructure/platforms/android/magnifier.dart';
 import 'package:super_editor/src/infrastructure/platforms/android/selection_handles.dart';
@@ -556,6 +556,51 @@ void main() {
           // Release the gesture so the test system doesn't complain.
           await gesture.up();
           await tester.pump();
+        });
+      });
+
+      group("collapsed handle >", () {
+        testWidgetsOnAndroid("clears the composing region when dragging the caret to another node", (tester) async {
+          final testContext = await tester //
+              .createDocument()
+              .fromMarkdown("First paragraph\n\nSecond paragraph")
+              .withInputSource(TextInputSource.ime)
+              .pump();
+          final firstNode = testContext.document.getNodeAt(0)! as TextNode;
+          final secondNode = testContext.document.getNodeAt(1)! as TextNode;
+
+          await tester.placeCaretInParagraph(firstNode.id, 15);
+
+          // Simulate the keyboard underlining the word that the user is typing.
+          await tester.ime.sendDeltas(
+            const [
+              TextEditingDeltaNonTextUpdate(
+                oldText: ". First paragraph",
+                selection: TextSelection.collapsed(offset: 17),
+                composing: TextRange(start: 8, end: 17),
+              ),
+            ],
+            getter: imeClientGetter,
+          );
+          await tester.pump();
+          expect(testContext.composer.composingRegion.value, isNotNull);
+
+          final gesture = await tester.pressDownOnCollapsedMobileHandle();
+          for (int i = 0; i < 10; i += 1) {
+            await gesture.moveBy(const Offset(0, 5));
+            await tester.pump();
+          }
+          await gesture.up();
+          await tester.pump();
+
+          expect(SuperEditorInspector.findDocumentSelection()!.extent.nodeId, secondNode.id);
+          expect(testContext.composer.composingRegion.value, isNull);
+
+          // Ensure that the editor and the keyboard are still in sync, so that the user can keep typing.
+          await tester.placeCaretInParagraph(secondNode.id, 0);
+          await tester.typeImeText("My ");
+          expect(SuperEditorInspector.findTextInComponent(firstNode.id).toPlainText(), "First paragraph");
+          expect(SuperEditorInspector.findTextInComponent(secondNode.id).toPlainText(), "My Second paragraph");
         });
       });
 

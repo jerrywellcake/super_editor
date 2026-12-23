@@ -865,6 +865,7 @@ class SuperEditorState extends State<SuperEditor> {
           selection: _composer.selectionNotifier,
           setSelection: (newSelection) => editContext.editor.execute([
             ChangeSelectionRequest(newSelection, SelectionChangeType.pushCaret, SelectionReason.userInteraction),
+            const ClearComposingRegionRequest(),
           ]),
           scrollChangeSignal: _scrollChangeSignal,
           dragHandleAutoScroller: _dragHandleAutoScroller,
