@@ -1385,6 +1385,64 @@ void main() {
           },
         );
       });
+
+      testWidgetsOnAllPlatforms('recognizes an email URI with text before it', (tester) async {
+        await tester //
+            .createDocument()
+            .withSingleEmptyParagraph()
+            .withInputSource(TextInputSource.ime)
+            .pump();
+
+        // Place the caret at the beginning of the empty document.
+        await tester.placeCaretInParagraph("1", 0);
+
+        // Type a label and an email, without any space between them.
+        await tester.typeImeText("Email:me@gmail.com");
+
+        // Type a space, to cause a linkify reaction.
+        await tester.typeImeText(" ");
+
+        // Ensure the text was inserted, and that it links to the email address.
+        final text = SuperEditorInspector.findTextInComponent("1");
+
+        expect(text.toPlainText(), "Email:me@gmail.com ");
+        expect(
+          text.getAttributionSpansByFilter((a) => a is LinkAttribution),
+          {
+            AttributionSpan(
+              attribution: LinkAttribution.fromEmail("me@gmail.com"),
+              start: 0,
+              end: 17,
+            ),
+          },
+        );
+      });
+
+      testWidgetsOnAllPlatforms('recognizes a pasted email URI with text before it', (tester) async {
+        final testContext = await tester //
+            .createDocument()
+            .withSingleEmptyParagraph()
+            .withInputSource(TextInputSource.ime)
+            .pump();
+
+        // Place the caret at the beginning of the empty document.
+        await tester.placeCaretInParagraph("1", 0);
+
+        // Paste text where the email has a label directly in front of it.
+        tester.simulateClipboard();
+        await tester.setSimulatedClipboardContent("Contact (me@gmail.com)");
+        testContext.findEditContext().commonOps.paste();
+        await tester.pumpAndSettle();
+
+        // Ensure the text was pasted, and that it links to the email address.
+        final text = SuperEditorInspector.findTextInComponent("1");
+
+        expect(text.toPlainText(), "Contact (me@gmail.com)");
+        expect(
+          text.getAttributionSpansByFilter((a) => a is LinkAttribution).map((span) => span.attribution),
+          contains(LinkAttribution.fromEmail("me@gmail.com")),
+        );
+      });
     });
 
     testWidgetsOnAllPlatforms('recognizes a second URL when typing and converts it to a link', (tester) async {
