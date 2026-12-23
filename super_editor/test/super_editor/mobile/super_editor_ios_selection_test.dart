@@ -301,6 +301,58 @@ void main() {
           await gesture.up();
         });
 
+        testWidgetsOnIos("doesn't turn a later scroll into a selection drag", (tester) async {
+          final scrollController = ScrollController();
+          final testContext = await tester //
+              .createDocument()
+              .withLongTextContent()
+              .withScrollController(scrollController)
+              .pump();
+
+          // Long press on a word, and release without dragging.
+          await tester.longPressInParagraph("1", 14);
+          await tester.pumpAndSettle();
+          expect(SuperEditorInspector.findDocumentSelection(), _wordDolorSelection);
+
+          // Clear the selection, e.g., because the user moved to another editor.
+          testContext.findEditContext().editor.execute([const ClearSelectionRequest()]);
+          await tester.pumpAndSettle();
+
+          // Drag up over the text.
+          await tester.drag(find.byType(SuperEditor), const Offset(0, -200));
+          await tester.pumpAndSettle();
+
+          // Ensure the drag scrolled the document, and didn't select anything.
+          expect(scrollController.offset, greaterThan(0));
+          expect(SuperEditorInspector.findDocumentSelection(), isNull);
+        });
+
+        testWidgetsOnIos("ignores the drag when the selection is cleared during the long press", (tester) async {
+          final testContext = await tester //
+              .createDocument()
+              .withLongTextContent()
+              .pump();
+
+          final gesture = await tester.longPressDownInParagraph("1", 14);
+          await tester.pump();
+          expect(SuperEditorInspector.findDocumentSelection(), _wordDolorSelection);
+
+          // Clear the selection while the finger is still down.
+          testContext.findEditContext().editor.execute([const ClearSelectionRequest()]);
+          await tester.pump();
+
+          // Drag, and then release.
+          for (int i = 0; i < 5; i += 1) {
+            await gesture.moveBy(const Offset(0, -20));
+            await tester.pump();
+          }
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          // Ensure the drag didn't select anything.
+          expect(SuperEditorInspector.findDocumentSelection(), isNull);
+        });
+
         testWidgetsOnIos("selects an image and then by word when jumping down", (tester) async {
           await tester
               .createDocument()
