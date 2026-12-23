@@ -720,6 +720,12 @@ class _SuperReaderIosDocumentTouchInteractorState extends State<SuperReaderIosDo
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (_dragMode == null) {
+      // This pan isn't dragging a handle or a long-press selection, e.g., because the
+      // selection was cleared before the pan started.
+      return;
+    }
+
     // The user is dragging a handle. Update the document selection, and
     // auto-scroll, if needed.
     _globalDragOffset = details.globalPosition;
@@ -770,6 +776,12 @@ class _SuperReaderIosDocumentTouchInteractorState extends State<SuperReaderIosDo
 
   void _onPanEnd(DragEndDetails details) {
     scrollPosition.removeListener(_onAutoScrollChange);
+
+    if (_dragMode != null) {
+      _onDragSelectionEnd();
+    }
+
+    _longPressStrategy = null;
   }
 
   void _onPanCancel() {
@@ -778,6 +790,10 @@ class _SuperReaderIosDocumentTouchInteractorState extends State<SuperReaderIosDo
     if (_dragMode != null) {
       _onDragSelectionEnd();
     }
+
+    // A long press that's released without dragging cancels the pan, so this is the
+    // only place where that long press ends.
+    _longPressStrategy = null;
   }
 
   void _onDragSelectionEnd() {

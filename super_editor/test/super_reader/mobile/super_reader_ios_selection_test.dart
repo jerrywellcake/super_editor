@@ -247,6 +247,64 @@ void main() {
           // Release the gesture so the test system doesn't complain.
           gesture.up();
         });
+
+        testWidgetsOnIos("doesn't turn a later scroll into a selection drag", (tester) async {
+          final scrollController = ScrollController();
+          final testContext = await tester //
+              .createDocument()
+              .withLongTextContent()
+              .withScrollController(scrollController)
+              .pump();
+
+          // Long press on a word, and release without dragging.
+          await tester.longPressInParagraph("1", 14);
+          await tester.pumpAndSettle();
+          expect(SuperReaderInspector.findDocumentSelection(), isNotNull);
+
+          // Clear the selection, e.g., because the user moved to another document.
+          testContext.documentContext.editor.execute([const ClearSelectionRequest()]);
+          await tester.pumpAndSettle();
+
+          // Drag up over the text.
+          await tester.drag(find.byType(SuperReader), const Offset(0, -200));
+          await tester.pumpAndSettle();
+
+          // Ensure the drag scrolled the document, and didn't select anything.
+          expect(scrollController.offset, greaterThan(0));
+          expect(SuperReaderInspector.findDocumentSelection(), isNull);
+        });
+
+        testWidgetsOnIos("doesn't turn a scroll after a long press drag into a selection drag", (tester) async {
+          final scrollController = ScrollController();
+          final testContext = await tester //
+              .createDocument()
+              .withLongTextContent()
+              .withScrollController(scrollController)
+              .pump();
+
+          // Long press on a word, drag to select more text, and then release.
+          final gesture = await tester.longPressDownInParagraph("1", 14);
+          await tester.pumpAndSettle();
+          for (int i = 0; i < 10; i += 1) {
+            await gesture.moveBy(const Offset(8, 0));
+            await tester.pump();
+          }
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(SuperReaderInspector.findDocumentSelection(), isNotNull);
+
+          // Clear the selection, e.g., because the user moved to another document.
+          testContext.documentContext.editor.execute([const ClearSelectionRequest()]);
+          await tester.pumpAndSettle();
+
+          // Drag up over the text.
+          await tester.drag(find.byType(SuperReader), const Offset(0, -200));
+          await tester.pumpAndSettle();
+
+          // Ensure the drag scrolled the document, and didn't select anything.
+          expect(scrollController.offset, greaterThan(0));
+          expect(SuperReaderInspector.findDocumentSelection(), isNull);
+        });
       });
 
       group("horizontal drag", () {

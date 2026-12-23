@@ -1019,6 +1019,12 @@ class _IosDocumentTouchInteractorState extends State<IosDocumentTouchInteractor>
       }
     }
 
+    if (_dragMode == null) {
+      // This pan isn't dragging a handle or a long-press selection, e.g., because the
+      // selection was cleared before the pan started.
+      return;
+    }
+
     _globalDragOffset = details.globalPosition;
 
     _dragEndInInteractor = interactorBox.globalToLocal(details.globalPosition);
@@ -1120,6 +1126,8 @@ class _IosDocumentTouchInteractorState extends State<IosDocumentTouchInteractor>
       // or with a long-press. Finish that interaction.
       _onDragSelectionEnd();
     }
+
+    _longPressStrategy = null;
   }
 
   void _onPanCancel() {
@@ -1137,6 +1145,11 @@ class _IosDocumentTouchInteractorState extends State<IosDocumentTouchInteractor>
     if (_dragMode != null) {
       _onDragSelectionEnd();
     }
+
+    // A long press that's released without dragging cancels the pan, so this is the
+    // only place where that long press ends.
+    _longPressStrategy = null;
+
     _controlsController!.handleBeingDragged.value = null;
   }
 
