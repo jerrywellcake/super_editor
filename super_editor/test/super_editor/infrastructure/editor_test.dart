@@ -507,6 +507,72 @@ void main() {
         expect((editor.document.first as TextNode).text.toPlainText(), "He");
       });
 
+      test('ends the transaction when a command fails', () {
+        final editorPieces = _createEditorWithFailingCommand();
+        final editor = editorPieces.editor;
+        final reportedNodeChanges = <String>[];
+        editorPieces.document.addListener((changeLog) {
+          reportedNodeChanges.addAll(changeLog.changes.whereType<NodeChangeEvent>().map((event) => event.nodeId));
+        });
+        // Run a command that inserts "a", and then fails before it runs the command that inserts "b".
+        expect(() => editor.execute([const _FailingRequest()]), throwsException);
+
+        // Ensure that the change that did happen was reported.
+        expect(editorPieces.document.first.asTextNode.text.toPlainText(), "a");
+        expect(reportedNodeChanges, ["1"]);
+
+        // Ensure that later changes are applied and reported, without running what's left of the failed command.
+        int selectionChangeCount = 0;
+        editorPieces.composer.selectionNotifier.addListener(() => selectionChangeCount += 1);
+        editor.execute([
+          InsertTextRequest(
+            documentPosition: const DocumentPosition(nodeId: "1", nodePosition: TextNodePosition(offset: 1)),
+            textToInsert: "c",
+            attributions: const {},
+          ),
+          const ChangeSelectionRequest(
+            DocumentSelection.collapsed(
+              position: DocumentPosition(nodeId: "1", nodePosition: TextNodePosition(offset: 2)),
+            ),
+            SelectionChangeType.placeCaret,
+            SelectionReason.userInteraction,
+          ),
+        ]);
+        expect(editorPieces.document.first.asTextNode.text.toPlainText(), "ac");
+        expect(reportedNodeChanges, ["1", "1"]);
+        expect(selectionChangeCount, 1);
+      });
+
+      test('ends the transaction when a reaction fails', () {
+        bool shouldFail = true;
+        final editorPieces = _createEditorWithFailingCommand(
+          reactionPipeline: [
+            FunctionalEditReaction(react: (editorContext, requestDispatcher, changeList) {
+              if (shouldFail) {
+                shouldFail = false;
+                requestDispatcher.execute([const _FailingRequest()]);
+              }
+            }),
+          ],
+        );
+        final editor = editorPieces.editor;
+        int documentChangeCount = 0;
+        editorPieces.document.addListener((_) => documentChangeCount += 1);
+
+        InsertTextRequest insertAtStart(String text) => InsertTextRequest(
+              documentPosition: const DocumentPosition(nodeId: "1", nodePosition: TextNodePosition(offset: 0)),
+              textToInsert: text,
+              attributions: const {},
+            );
+
+        expect(() => editor.execute([insertAtStart("1")]), throwsException);
+        expect(documentChangeCount, 1);
+
+        editor.execute([insertAtStart("2")]);
+        expect(documentChangeCount, 2);
+        expect(editorPieces.document.first.asTextNode.text.toPlainText(), "2a1");
+      });
+
       test('inserts character at caret', () {
         final editorPieces = _createStandardEditor(
           initialSelection: const DocumentSelection.collapsed(
@@ -743,6 +809,52 @@ StandardEditorPieces _createStandardEditor({
   );
 
   return StandardEditorPieces(document, composer, editor);
+}
+
+StandardEditorPieces _createEditorWithFailingCommand({
+  List<EditReaction> reactionPipeline = const [],
+}) {
+  final document = MutableDocument.empty("1");
+  final composer = MutableDocumentComposer(
+    initialSelection: const DocumentSelection.collapsed(
+      position: DocumentPosition(nodeId: "1", nodePosition: TextNodePosition(offset: 0)),
+    ),
+  );
+  final editor = Editor(
+    editables: {
+      Editor.documentKey: document,
+      Editor.composerKey: composer,
+    },
+    requestHandlers: [
+      (editor, request) => request is _FailingRequest ? const _FailingCommand() : null,
+      ...defaultRequestHandlers,
+    ],
+    reactionPipeline: reactionPipeline,
+  );
+
+  return StandardEditorPieces(document, composer, editor);
+}
+
+class _FailingRequest implements EditRequest {
+  const _FailingRequest();
+}
+
+/// Command that inserts "a", schedules the insertion of "b", and then fails.
+class _FailingCommand extends EditCommand {
+  const _FailingCommand();
+
+  @override
+  void execute(EditContext context, CommandExecutor executor) {
+    executor.executeCommand(_insertAtStart("a"));
+    executor.appendCommand(_insertAtStart("b"));
+    throw Exception("This command fails after it changed the document");
+  }
+
+  EditCommand _insertAtStart(String text) => InsertTextCommand(
+        documentPosition: const DocumentPosition(nodeId: "1", nodePosition: TextNodePosition(offset: 0)),
+        textToInsert: text,
+        attributions: const {},
+      );
 }
 
 /// Request that runs a command, which spawns more commands, based on the

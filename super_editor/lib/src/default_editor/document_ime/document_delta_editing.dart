@@ -71,49 +71,51 @@ class TextDeltasDocumentEditor {
     // application is considered a single undo-able change.
     editor.startTransaction();
 
-    for (final delta in textEditingDeltas) {
-      editorImeLog.info("---------------------------------------------------");
+    try {
+      for (final delta in textEditingDeltas) {
+        editorImeLog.info("---------------------------------------------------");
 
-      editorImeLog.info("Applying delta: $delta");
+        editorImeLog.info("Applying delta: $delta");
 
-      _nextImeValue = delta.apply(_previousImeValue);
-      if (delta is TextEditingDeltaInsertion) {
-        _applyInsertion(delta);
-      } else if (delta is TextEditingDeltaReplacement) {
-        _applyReplacement(delta);
-      } else if (delta is TextEditingDeltaDeletion) {
-        _applyDeletion(delta);
-      } else if (delta is TextEditingDeltaNonTextUpdate) {
-        _applyNonTextChange(delta);
-      } else {
-        editorImeLog.shout("Unknown IME delta type: ${delta.runtimeType}");
+        _nextImeValue = delta.apply(_previousImeValue);
+        if (delta is TextEditingDeltaInsertion) {
+          _applyInsertion(delta);
+        } else if (delta is TextEditingDeltaReplacement) {
+          _applyReplacement(delta);
+        } else if (delta is TextEditingDeltaDeletion) {
+          _applyDeletion(delta);
+        } else if (delta is TextEditingDeltaNonTextUpdate) {
+          _applyNonTextChange(delta);
+        } else {
+          editorImeLog.shout("Unknown IME delta type: ${delta.runtimeType}");
+        }
+
+        editorImeLog.info("---------------------------------------------------");
       }
 
-      editorImeLog.info("---------------------------------------------------");
+      // Update the editor's IME composing region based on the composing region
+      // for the last delta. If the version of our document serialized hidden
+      // characters in the IME, adjust for those hidden characters before setting
+      // the IME composing region.
+      editorImeLog.fine("After applying all deltas, converting the final composing region to a document range.");
+      editorImeLog.fine("Raw IME delta composing region: ${textEditingDeltas.last.composing}");
+
+      DocumentRange? docComposingRegion = _calculateNewComposingRegion(textEditingDeltas);
+
+      if (docComposingRegion != composingRegion.value) {
+        editor.execute([
+          ChangeComposingRegionRequest(
+            docComposingRegion,
+          ),
+        ]);
+      }
+      editorImeLog.fine("Document composing region: ${composingRegion.value}");
+    } finally {
+      _nextImeValue = null;
+
+      // End the editor transaction for all deltas in this call.
+      editor.endTransaction();
     }
-
-    // Update the editor's IME composing region based on the composing region
-    // for the last delta. If the version of our document serialized hidden
-    // characters in the IME, adjust for those hidden characters before setting
-    // the IME composing region.
-    editorImeLog.fine("After applying all deltas, converting the final composing region to a document range.");
-    editorImeLog.fine("Raw IME delta composing region: ${textEditingDeltas.last.composing}");
-
-    DocumentRange? docComposingRegion = _calculateNewComposingRegion(textEditingDeltas);
-
-    if (docComposingRegion != composingRegion.value) {
-      editor.execute([
-        ChangeComposingRegionRequest(
-          docComposingRegion,
-        ),
-      ]);
-    }
-    editorImeLog.fine("Document composing region: ${composingRegion.value}");
-
-    // End the editor transaction for all deltas in this call.
-    editor.endTransaction();
-
-    _nextImeValue = null;
   }
 
   void _applyInsertion(TextEditingDeltaInsertion delta) {
