@@ -1466,6 +1466,198 @@ Paragraph two
       expect(viewId, isNotNull);
     });
 
+    group('keeps the document and the IME in sync', () {
+      testWidgetsOnDesktop('when dragging the selection out of the node that is being composed', (tester) async {
+        final testContext = await tester
+            .createDocument()
+            .withCustomContent(_createFirstAndSecondParagraphs())
+            .withInputSource(TextInputSource.ime)
+            .pump();
+        await tester.placeCaretInParagraph('1', 0);
+
+        final distanceBetweenParagraphs = SuperEditorInspector.findComponentOffset('2', Alignment.topLeft) -
+            SuperEditorInspector.findComponentOffset('1', Alignment.topLeft);
+        final gesture = await tester.startDocumentDragFromPosition(
+          from: const DocumentPosition(nodeId: '1', nodePosition: TextNodePosition(offset: 0)),
+        );
+        await tester.pump(kTapMinTime);
+        await gesture.moveBy(distanceBetweenParagraphs + const Offset(40, 0));
+        await tester.pump();
+        final expandedSelection = SuperEditorInspector.findDocumentSelection()!;
+        expect(expandedSelection.base.nodeId, '1');
+        expect(expandedSelection.extent.nodeId, '2');
+
+        // Browsers report the selection, and an ongoing composition, while the user is dragging.
+        final imeValue = imeClientGetter().currentTextEditingValue!;
+        imeClientGetter().updateEditingValueWithDeltas([
+          TextEditingDeltaNonTextUpdate(
+            oldText: imeValue.text,
+            selection: imeValue.selection,
+            composing: TextRange.collapsed(imeValue.selection.extentOffset),
+          ),
+        ]);
+        expect(testContext.composer.composingRegion.value!.end.nodeId, '2');
+
+        await gesture.moveBy(-distanceBetweenParagraphs);
+        await tester.pump();
+        await gesture.up();
+        await tester.pump();
+        expect(SuperEditorInspector.findDocumentSelection()!.extent.nodeId, '1');
+        expect(testContext.composer.composingRegion.value, isNull);
+
+        await tester.placeCaretInParagraph('2', 16);
+        await tester.typeImeText('?');
+
+        expect(SuperEditorInspector.findTextInComponent('1').toPlainText(), 'First');
+        expect(SuperEditorInspector.findTextInComponent('2').toPlainText(), 'Second paragraph?');
+      });
+
+      testWidgetsOnMac('when pasting multiple paragraphs while composing', (tester) async {
+        final testContext = await tester
+            .createDocument()
+            .withCustomContent(_createFirstAndSecondParagraphs())
+            .withInputSource(TextInputSource.ime)
+            .pump();
+        await tester.placeCaretInParagraph('1', 5);
+        await tester.ime.sendDeltas(
+          const [
+            TextEditingDeltaNonTextUpdate(
+              oldText: '. First',
+              selection: TextSelection.collapsed(offset: 7),
+              composing: TextRange(start: 2, end: 7),
+            ),
+          ],
+          getter: imeClientGetter,
+        );
+        expect(testContext.composer.composingRegion.value, isNotNull);
+
+        tester
+          ..simulateClipboard()
+          ..setSimulatedClipboardContent(' one\nPasted two');
+
+        await tester.pressCmdV();
+        await tester.pump();
+
+        final pastedNode = testContext.document.getNodeAt(1)! as TextNode;
+        expect(SuperEditorInspector.findDocumentSelection()!.extent.nodeId, pastedNode.id);
+
+        await tester.typeImeText('!');
+
+        expect(SuperEditorInspector.findTextInComponent('1').toPlainText(), 'First one');
+        expect(SuperEditorInspector.findTextInComponent(pastedNode.id).toPlainText(), 'Pasted two!');
+      });
+
+      testWidgetsOnAllPlatforms('after receiving a delta that does not match the document', (tester) async {
+        await tester
+            .createDocument()
+            .withCustomContent(_createFirstAndSecondParagraphs())
+            .withInputSource(TextInputSource.ime)
+            .pump();
+        await tester.placeCaretInParagraph('1', 5);
+
+        String? textSentToIme;
+        tester.interceptChannel(SystemChannels.textInput.name).interceptMethod('TextInput.setEditingState',
+            (methodCall) {
+          textSentToIme = (methodCall.arguments as Map)['text'];
+          return null;
+        });
+
+        // The IME inserts a character into a text that isn't the selected text of the document anymore.
+        expect(
+          () => imeClientGetter().updateEditingValueWithDeltas(const [
+            TextEditingDeltaInsertion(
+              oldText: 'This text is longer than the text of the selected paragraph',
+              textInserted: 'a',
+              insertionOffset: 59,
+              selection: TextSelection.collapsed(offset: 60),
+              composing: TextRange.empty,
+            ),
+          ]),
+          throwsA(anything),
+        );
+        await tester.pump();
+        expect(textSentToIme, '. First');
+
+        await tester.placeCaretInParagraph('2', 16);
+        expect(textSentToIme, '. Second paragraph');
+        await tester.typeImeText('?');
+
+        expect(SuperEditorInspector.findTextInComponent('1').toPlainText(), 'First');
+        expect(SuperEditorInspector.findTextInComponent('2').toPlainText(), 'Second paragraph?');
+      });
+
+      testWidgetsOnApple('without the caret position from a delta that could not be applied, on Safari',
+          (tester) async {
+        SuperBrowserInfo.isSafari = true;
+        addTearDown(() => SuperBrowserInfo.isSafari = false);
+
+        await tester
+            .createDocument()
+            .withCustomContent(_createFirstAndSecondParagraphs())
+            .withInputSource(TextInputSource.ime)
+            .pump();
+        await tester.placeCaretInParagraph('1', 2);
+        imeClientGetter().updateEditingValueWithDeltas(const [
+          TextEditingDeltaNonTextUpdate(
+            oldText: '. First',
+            selection: TextSelection.collapsed(offset: 4),
+            composing: TextRange(start: 2, end: 7),
+          ),
+        ]);
+        await tester.pump();
+
+        int? caretSentToIme;
+        tester.interceptChannel(SystemChannels.textInput.name).interceptMethod('TextInput.setEditingState',
+            (methodCall) {
+          caretSentToIme = (methodCall.arguments as Map)['selectionExtent'];
+          return null;
+        });
+
+        expect(
+          () => imeClientGetter().updateEditingValueWithDeltas(const [
+            TextEditingDeltaInsertion(
+              oldText: 'This text is longer than the text of the selected paragraph',
+              textInserted: 'a',
+              insertionOffset: 59,
+              selection: TextSelection.collapsed(offset: 60),
+              composing: TextRange.empty,
+            ),
+          ]),
+          throwsA(anything),
+        );
+        await tester.pump();
+
+        expect(caretSentToIme, 4);
+      });
+
+      testWidgetsOnAllPlatforms('after a reaction to the typed text fails', (tester) async {
+        bool shouldFail = true;
+        await tester
+            .createDocument()
+            .withCustomContent(_createFirstAndSecondParagraphs())
+            .withInputSource(TextInputSource.ime)
+            .withAddedReactions([
+          FunctionalEditReaction(react: (_, __, changeList) {
+            if (shouldFail && changeList.any((event) => event is DocumentEdit)) {
+              shouldFail = false;
+              throw Exception('This reaction fails once');
+            }
+          }),
+        ]).pump();
+        await tester.placeCaretInParagraph('1', 5);
+
+        await expectLater(() => tester.typeImeText('!'), throwsException);
+        await tester.pump();
+
+        await tester.placeCaretInParagraph('2', 16);
+        expect(SuperEditorInspector.findDocumentSelection()!.extent.nodeId, '2');
+        await tester.typeImeText('?');
+
+        expect(SuperEditorInspector.findTextInComponent('1').toPlainText(), 'First!');
+        expect(SuperEditorInspector.findTextInComponent('2').toPlainText(), 'Second paragraph?');
+      });
+    });
+
     group('clears composing region', () {
       testWidgetsOnAllPlatforms('after losing focus', (tester) async {
         final focusNode = FocusNode();
@@ -2004,6 +2196,15 @@ class _TestImeOverrides extends DeltaTextInputClientDecorator {
   void performAction(TextInputAction action) {
     performActionCallback(action);
   }
+}
+
+MutableDocument _createFirstAndSecondParagraphs() {
+  return MutableDocument(
+    nodes: [
+      ParagraphNode(id: '1', text: AttributedText('First')),
+      ParagraphNode(id: '2', text: AttributedText('Second paragraph')),
+    ],
+  );
 }
 
 /// Simulates pressing the SPACE key.

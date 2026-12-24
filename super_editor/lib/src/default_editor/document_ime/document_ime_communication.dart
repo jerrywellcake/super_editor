@@ -246,17 +246,26 @@ class DocumentImeInputClient extends TextInputConnectionDecorator with TextInput
     editorImeLog.fine("IME value before applying deltas: $imeValueBeforeChange");
 
     _isApplyingDeltas = true;
-    editorImeLog.fine("===================================================");
-    // Update our local knowledge of what the platform thinks the IME value is right now.
-    _updatePlatformImeValueWithDeltas(textEditingDeltas);
+    try {
+      editorImeLog.fine("===================================================");
+      // Update our local knowledge of what the platform thinks the IME value is right now.
+      _updatePlatformImeValueWithDeltas(textEditingDeltas);
 
-    // Apply the deltas to our document, selection, and composing region.
-    textDeltasDocumentEditor.applyDeltas(textEditingDeltas);
-    editorImeLog.fine("===================================================");
-    _isApplyingDeltas = false;
+      // Apply the deltas to our document, selection, and composing region.
+      textDeltasDocumentEditor.applyDeltas(textEditingDeltas);
+      editorImeLog.fine("===================================================");
+    } catch (_) {
+      // The IME made a change that we couldn't apply to the document. We don't know what
+      // the IME's value is anymore, so make sure that we replace it with our own value.
+      _platformTextEditingValue = const TextEditingValue();
+      _textEditingDeltas.clear();
+      rethrow;
+    } finally {
+      _isApplyingDeltas = false;
 
-    // Send latest doc and selection to IME
-    _sendDocumentToIme();
+      // Send latest doc and selection to IME
+      _sendDocumentToIme();
+    }
   }
 
   bool _isSendingToIme = false;
@@ -281,25 +290,28 @@ class DocumentImeInputClient extends TextInputConnectionDecorator with TextInput
     }
 
     _isSendingToIme = true;
-    editorImeLog.fine("[DocumentImeInputClient] - Serializing and sending document and selection to IME");
-    editorImeLog.fine("[DocumentImeInputClient] - Selection: ${textDeltasDocumentEditor.selection.value}");
-    editorImeLog.fine("[DocumentImeInputClient] - Composing region: ${textDeltasDocumentEditor.composingRegion.value}");
-    final imeSerialization = DocumentImeSerializer(
-      textDeltasDocumentEditor.document,
-      textDeltasDocumentEditor.selection.value!,
-      textDeltasDocumentEditor.composingRegion.value,
-    );
+    try {
+      editorImeLog.fine("[DocumentImeInputClient] - Serializing and sending document and selection to IME");
+      editorImeLog.fine("[DocumentImeInputClient] - Selection: ${textDeltasDocumentEditor.selection.value}");
+      editorImeLog
+          .fine("[DocumentImeInputClient] - Composing region: ${textDeltasDocumentEditor.composingRegion.value}");
+      final imeSerialization = DocumentImeSerializer(
+        textDeltasDocumentEditor.document,
+        textDeltasDocumentEditor.selection.value!,
+        textDeltasDocumentEditor.composingRegion.value,
+      );
 
-    editorImeLog
-        .fine("[DocumentImeInputClient] - Adding invisible characters?: ${imeSerialization.didPrependPlaceholder}");
-    TextEditingValue textEditingValue = imeSerialization.toTextEditingValue();
+      editorImeLog
+          .fine("[DocumentImeInputClient] - Adding invisible characters?: ${imeSerialization.didPrependPlaceholder}");
+      TextEditingValue textEditingValue = imeSerialization.toTextEditingValue();
 
-    editorImeLog.fine("[DocumentImeInputClient] - Sending IME serialization:");
-    editorImeLog.fine("[DocumentImeInputClient] - $textEditingValue");
-    setEditingState(textEditingValue);
-    editorImeLog.fine("[DocumentImeInputClient] - Done sending document to IME");
-
-    _isSendingToIme = false;
+      editorImeLog.fine("[DocumentImeInputClient] - Sending IME serialization:");
+      editorImeLog.fine("[DocumentImeInputClient] - $textEditingValue");
+      setEditingState(textEditingValue);
+      editorImeLog.fine("[DocumentImeInputClient] - Done sending document to IME");
+    } finally {
+      _isSendingToIme = false;
+    }
   }
 
   @override

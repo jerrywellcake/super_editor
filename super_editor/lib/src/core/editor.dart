@@ -222,24 +222,29 @@ class Editor implements RequestDispatcher {
       }
     }
 
-    // Now that an atomic set of changes have completed, let the reactions followup
-    // with more changes, such as auto-correction, tagging, etc.
-    _reactToChanges();
+    try {
+      // Now that an atomic set of changes have completed, let the reactions followup
+      // with more changes, such as auto-correction, tagging, etc.
+      _reactToChanges();
+    } finally {
+      // Even if a reaction fails, the transaction is over. If we left it open, then the
+      // `Editable`s would never report another change to their listeners.
+      _isReacting = false;
+      _isInTransaction = false;
+      _isImplicitTransaction = false;
+      _transaction = null;
+      _activeCommandCount = 0;
 
-    _isInTransaction = false;
-    _isImplicitTransaction = false;
-    _transaction = null;
-    _activeCommandCount = 0;
+      // Note: We need to pass the changes to the `Editable`s when we report the end of
+      //       a transaction, but we also need to null out the active change list before we
+      //       do that, because the transaction is officially over. We hold on to the active
+      //       list locally, and then null out the shared active list.
+      final changeList = _activeChangeList!;
+      _activeChangeList = null;
 
-    // Note: We need to pass the changes to the `Editable`s when we report the end of
-    //       a transaction, but we also need to null out the active change list before we
-    //       do that, because the transaction is officially over. We hold on to the active
-    //       list locally, and then null out the shared active list.
-    final changeList = _activeChangeList!;
-    _activeChangeList = null;
-
-    for (final editable in context._resources.values) {
-      editable.onTransactionEnd(changeList);
+      for (final editable in context._resources.values) {
+        editable.onTransactionEnd(changeList);
+      }
     }
 
     editorEditsLog.info("Finished transaction");
@@ -272,29 +277,37 @@ class Editor implements RequestDispatcher {
     _activeCommandCount += 1;
 
     final undoableCommands = <EditCommand>[];
-    for (final request in requests) {
-      // Execute the given request.
-      final command = _findCommandForRequest(request);
-      final commandChanges = _executeCommand(command);
-      _activeChangeList!.addAll(commandChanges);
+    try {
+      for (final request in requests) {
+        // Execute the given request.
+        final command = _findCommandForRequest(request);
+        final commandChanges = _executeCommand(command);
+        _activeChangeList!.addAll(commandChanges);
 
-      if (command.historyBehavior == HistoryBehavior.undoable) {
-        undoableCommands.add(command);
-        _transaction!.changes.addAll(List.from(commandChanges));
+        if (command.historyBehavior == HistoryBehavior.undoable) {
+          undoableCommands.add(command);
+          _transaction!.changes.addAll(List.from(commandChanges));
+        }
       }
-    }
+    } catch (_) {
+      // The command might have made some changes before it failed. Report them, so that
+      // listeners don't lose track of the current content.
+      _activeChangeList!.addAll(_commandExecutor.copyChangeList());
+      _commandExecutor.reset();
+      rethrow;
+    } finally {
+      // Log the time at the end of the actions in this transaction.
+      _transaction!.lastChangeTime = clock.now();
 
-    // Log the time at the end of the actions in this transaction.
-    _transaction!.lastChangeTime = clock.now();
+      if (undoableCommands.isNotEmpty) {
+        _transaction!.commands.addAll(undoableCommands);
+      }
 
-    if (undoableCommands.isNotEmpty) {
-      _transaction!.commands.addAll(undoableCommands);
-    }
-
-    if (_activeCommandCount == 1 && _isImplicitTransaction && !_isReacting) {
-      endTransaction();
-    } else {
-      _activeCommandCount -= 1;
+      if (_activeCommandCount == 1 && _isImplicitTransaction && !_isReacting) {
+        endTransaction();
+      } else {
+        _activeCommandCount -= 1;
+      }
     }
   }
 
@@ -724,6 +737,7 @@ class _DocumentEditorCommandExecutor implements CommandExecutor {
   }
 
   void reset() {
+    _commandsBeingProcessed.clear();
     _changeList.clear();
   }
 }
@@ -930,6 +944,13 @@ class EditorCommandQueue {
   /// Appends the given [command] to the end of the execution queue.
   void append(EditCommand command) {
     _commandBacklog.add(command);
+  }
+
+  /// Removes all commands, including the active command.
+  void clear() {
+    _activeCommand = null;
+    _activeCommandExpansionQueue.clear();
+    _commandBacklog.clear();
   }
 }
 

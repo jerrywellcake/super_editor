@@ -413,6 +413,7 @@ class _DocumentMouseInteractorState extends State<DocumentMouseInteractor> with 
           SelectionChangeType.expandSelection,
           SelectionReason.userInteraction,
         ),
+        const ClearComposingRegionRequest(),
       ]);
       return true;
     } else {
@@ -440,6 +441,7 @@ class _DocumentMouseInteractorState extends State<DocumentMouseInteractor> with 
         SelectionChangeType.placeCaret,
         SelectionReason.userInteraction,
       ),
+      const ClearComposingRegionRequest(),
     ]);
 
     return true;
@@ -511,6 +513,7 @@ class _DocumentMouseInteractorState extends State<DocumentMouseInteractor> with 
           SelectionChangeType.expandSelection,
           SelectionReason.userInteraction,
         ),
+        const ClearComposingRegionRequest(),
       ]);
       return true;
     } else {
@@ -717,6 +720,7 @@ Updating drag selection:
         SelectionChangeType.expandSelection,
         SelectionReason.userInteraction,
       ),
+      const ClearComposingRegionRequest(),
     ]);
 
     editorGesturesLog.fine("Selected region: $_currentSelection");

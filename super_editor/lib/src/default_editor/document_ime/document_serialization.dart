@@ -370,6 +370,14 @@ class DocumentImeSerializer {
       return const TextRange(start: -1, end: -1);
     }
 
+    if (!docTextNodesToImeRanges.containsKey(documentRange.start.nodeId) ||
+        !docTextNodesToImeRanges.containsKey(documentRange.end.nodeId)) {
+      // We only send the selected nodes to the IME. The selection can move to other nodes while
+      // the user is composing, e.g., by pasting multiple paragraphs.
+      editorImeLog.fine("The document range isn't in the selected nodes. Returning an empty IME range.");
+      return const TextRange(start: -1, end: -1);
+    }
+
     final startImePosition = _documentToImePosition(documentRange.start);
     final endImePosition = _documentToImePosition(documentRange.end);
 
