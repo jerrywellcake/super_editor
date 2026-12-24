@@ -55,6 +55,72 @@ Future<void> main() async {
         expect(boldedText.getAllAttributionsAt(12), {boldAttribution});
         expect(boldedText.getAllAttributionsAt(13), <dynamic>{});
       });
+
+      test('it keeps the spans of a node that already has the attribution', () {
+        final (document, editor) = _createTwoParagraphEditor();
+        editor.execute([
+          AddTextAttributionsRequest(
+            documentRange: _selectAcrossParagraphs(0, 12),
+            attributions: {boldAttribution},
+          ),
+          RemoveTextAttributionsRequest(
+            documentRange: (document.first as TextNode).rangeBetween(0, 12),
+            attributions: {boldAttribution},
+          ),
+        ]);
+
+        // The first paragraph isn't bold, so this bolds the selection. The selected part
+        // of the second paragraph already is.
+        editor.execute([
+          ToggleTextAttributionsRequest(
+            documentRange: _selectAcrossParagraphs(6, 5),
+            attributions: {boldAttribution},
+          ),
+        ]);
+
+        expect(_markersOf(document, 'one'), [(boldAttribution, 6, true), (boldAttribution, 11, false)]);
+        expect(_markersOf(document, 'two'), [(boldAttribution, 0, true), (boldAttribution, 11, false)]);
+      });
+    });
+
+    group('AddTextAttributionsCommand', () {
+      test('it can replace a font size that was applied twice to the same text', () {
+        final (document, editor) = _createTwoParagraphEditor();
+
+        void setFontSize(double fontSize, int startInFirst, int endInSecond) {
+          editor.execute([
+            AddTextAttributionsRequest(
+              documentRange: _selectAcrossParagraphs(startInFirst, endInSecond),
+              attributions: {FontSizeAttribution(fontSize)},
+            ),
+          ]);
+        }
+
+        setFontSize(12, 0, 12);
+        setFontSize(12, 6, 5);
+        setFontSize(16, 0, 12);
+
+        for (final nodeId in ['one', 'two']) {
+          expect(_markersOf(document, nodeId), [
+            (const FontSizeAttribution(16), 0, true),
+            (const FontSizeAttribution(16), 11, false),
+          ]);
+        }
+      });
+
+      test('it ignores the end of a selection that has no text', () {
+        final (document, editor) = _createTwoParagraphEditor();
+
+        editor.execute([
+          AddTextAttributionsRequest(
+            documentRange: _selectAcrossParagraphs(6, 0),
+            attributions: {boldAttribution},
+          ),
+        ]);
+
+        expect(_markersOf(document, 'one'), [(boldAttribution, 6, true), (boldAttribution, 11, false)]);
+        expect(_markersOf(document, 'two'), isEmpty);
+      });
     });
 
     group('TextComposable text entry', () {
@@ -431,4 +497,28 @@ SuperEditorContext _createEditContext() {
       documentLayoutResolver: () => fakeLayout,
     ),
   );
+}
+
+(MutableDocument, Editor) _createTwoParagraphEditor() {
+  final document = MutableDocument(
+    nodes: [
+      ParagraphNode(id: 'one', text: AttributedText('First things')),
+      ParagraphNode(id: 'two', text: AttributedText('Other things')),
+    ],
+  );
+  return (document, createDefaultDocumentEditor(document: document, composer: MutableDocumentComposer()));
+}
+
+DocumentSelection _selectAcrossParagraphs(int startInFirst, int endInSecond) {
+  return DocumentSelection(
+    base: DocumentPosition(nodeId: 'one', nodePosition: TextNodePosition(offset: startInFirst)),
+    extent: DocumentPosition(nodeId: 'two', nodePosition: TextNodePosition(offset: endInSecond)),
+  );
+}
+
+List<(Attribution, int, bool)> _markersOf(Document document, String nodeId) {
+  final text = (document.getNodeById(nodeId) as TextNode).text;
+  return [
+    for (final marker in text.spans.markers) (marker.attribution, marker.offset, marker.isStart),
+  ];
 }
