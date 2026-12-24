@@ -1590,6 +1590,12 @@ class AddTextAttributionsCommand extends EditCommand {
       for (Attribution attribution in attributions) {
         final node = entry.key;
         final range = entry.value.toSpanRange();
+        if (autoMerge && node.text.hasAttributionsThroughout(attributions: {attribution}, range: range)) {
+          // AttributedText corrupts its spans when an attribution is re-applied inside of
+          // a span that already has it.
+          continue;
+        }
+
         editorDocLog.info(' - adding attribution: $attribution. Range: $range');
 
         // Create a new AttributedText with updated attribution spans, so that the presentation system can
@@ -1900,8 +1906,10 @@ class ToggleTextAttributionsCommand extends EditCommand {
                 range,
               ),
           );
-        } else {
-          // Attribution isn't present throughout the user selection. Apply attribution.
+        } else if (!node.text.hasAttributionsThroughout(attributions: {attribution}, range: range)) {
+          // Attribution isn't present throughout the user selection. Apply attribution to
+          // the nodes that don't have it yet. AttributedText corrupts its spans when an
+          // attribution is re-applied inside of a span that already has it.
           editorDocLog.info(' - Adding attribution: $attribution. Range: $range');
 
           // Create a new AttributedText with updated attribution spans, so that the presentation system can
